@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>برتقال: سوبر قفزة</title>
+<style>
+:root{--bg:#0f1226;--txt:#fff;--btn:rgba(255,255,255,.18);--btn-on:rgba(255,255,255,.42);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1226;--txt:#fff;--btn:rgba(255,255,255,.18);--btn-on:rgba(255,255,255,.42)}}
+:root[data-theme="dark"]{--bg:#0f1226}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--txt);font-family:system-ui,'Noto Sans Arabic',sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+canvas{width:min(100vw,calc((100vh - 110px) * 800 / 440));aspect-ratio:800/440;border-radius:14px;background:#6cc8ff}
+#pad{width:min(100vw,720px);display:flex;justify-content:space-between;padding:0 16px;box-sizing:border-box;direction:ltr}
+#pad div{display:flex;gap:14px}
+button{width:76px;height:76px;border-radius:50%;border:0;background:var(--btn);color:var(--txt);font-size:30px;touch-action:none}
+button.on{background:var(--btn-on)}
+</style>
+</head>
+<body>
+<canvas id="c" width="800" height="440"></canvas>
+<div id="pad"><div><button id="bl">◀</button><button id="br">▶</button></div><button id="bj">⤒</button></div>
+<script>
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const T = 40, R = 11, C = 110, W = 800, H = 440;
+const map = Array.from({length: R}, () => Array(C).fill(0));
+const gaps = [[18,20],[34,36],[52,55],[70,72],[86,88]];
+for (let c = 0; c < C; c++) { if (gaps.some(([a, b]) => c >= a && c <= b)) continue; map[9][c] = 1; map[10][c] = 1; }
+const plats = [[10,6,3],[14,5,4],[22,6,3],[26,4,3],[30,6,2],[38,6,4],[43,5,3],[47,7,3],[57,6,3],[61,4,4],[66,6,3],[75,6,3],[79,5,3],[83,7,2],[90,6,4]];
+const coinsSrc = [];
+plats.forEach(([c, r, l]) => { for (let i = 0; i < l; i++) { map[r][c + i] = 2; coinsSrc.push([(c + i) * T + 20, (r - 1) * T + 20]); } });
+gaps.forEach(([a, b]) => { for (let c = a; c <= b; c++) coinsSrc.push([c * T + 20, 6 * T + 20 - Math.sin((c - a) / (b - a + 1) * Math.PI) * 40]); });
+const enemiesSrc = [12, 25, 41, 49, 60, 64, 78, 92, 97];
+const checkpoints = [2, 32, 50, 68, 84], flagX = 104 * T;
+const sol = (c, r) => c < 0 || c >= C ? true : (r < 0 || r >= R ? false : map[r][c] > 0);
+const hit = o => { for (let c = Math.floor(o.x / T); c <= Math.floor((o.x + o.w - .01) / T); c++) for (let r = Math.floor(o.y / T); r <= Math.floor((o.y + o.h - .01) / T); r++) if (sol(c, r)) return true; return false; };
+function step(o, dx, dy) {
+  let hx = false, hy = false, n = Math.round(Math.abs(dx)), s = Math.sign(dx);
+  for (let i = 0; i < n; i++) { o.x += s; if (hit(o)) { o.x -= s; hx = true; break; } }
+  n = Math.round(Math.abs(dy)); s = Math.sign(dy);
+  for (let i = 0; i < n; i++) { o.y += s; if (hit(o)) { o.y -= s; hy = true; break; } }
+  return [hx, hy];
+}
+const K = {l: 0, r: 0, j: 0};
+let state = 'menu', p, coins, enemies, score, lives, got, cam = 0, cp = 0, inv = 0, best = 0, tick = 0;
+try { best = +localStorage.getItem('sj-best') || 0; } catch (e) {}
+function spawn() { p = {x: checkpoints[cp] * T, y: 7 * T, w: 28, h: 34, vx: 0, vy: 0, on: false, face: 1}; inv = 90; }
+function reset() {
+  coins = coinsSrc.map(([x, y]) => ({x, y, got: false}));
+  enemies = enemiesSrc.map(c => ({x: c * T + 4, y: 9 * T - 30, w: 32, h: 30, vx: -1.2, dead: 0}));
+  score = 0; lives = 3; got = 0; cp = 0; spawn(); state = 'play';
+}
+function hurt() {
+  if (inv > 0) return;
+  lives--;
+  if (lives <= 0) { state = 'over'; save(); } else spawn();
+}
+function save() { if (score > best) { best = score; try { localStorage.setItem('sj-best', best); } catch (e) {} } }
+function update() {
+  tick++;
+  if (state !== 'play') return;
+  const dir = K.r - K.l;
+  p.vx += (dir * 4.4 - p.vx) * .25;
+  if (dir) p.face = dir;
+  p.vy = Math.min(p.vy + .62, 14);
+  if (K.j && p.on) { p.vy = -13.2; p.on = false; }
+  if (!K.j && p.vy < -4) p.vy *= .6;
+  const [hx, hy] = step(p, p.vx, p.vy);
+  if (hy) { p.on = p.vy > 0; p.vy = 0; } else p.on = false;
+  if (hx) p.vx = 0;
+  if (p.x < 0) p.x = 0;
+  if (p.y > H + 60) { hurt(); if (state === 'play' && inv <= 0) spawn(); }
+  if (inv > 0) inv--;
+  checkpoints.forEach((c, i) => { if (p.x > c * T && i > cp) cp = i; });
+  coins.forEach(c => { if (!c.got && Math.abs(c.x - p.x - p.w / 2) < 22 && Math.abs(c.y - p.y - p.h / 2) < 26) { c.got = true; got++; score += 10; } });
+  enemies.forEach(e => {
+    if (e.dead) { e.dead--; return; }
+    e.x += e.vx;
+    const fx = e.vx > 0 ? e.x + e.w + 1 : e.x - 1;
+    if (sol(Math.floor(fx / T), Math.floor((e.y + e.h / 2) / T)) || !sol(Math.floor(fx / T), Math.floor((e.y + e.h + 4) / T))) e.vx *= -1;
+    if (p.x < e.x + e.w && p.x + p.w > e.x && p.y < e.y + e.h && p.y + p.h > e.y) {
+      if (p.vy > 0 && p.y + p.h - e.y < 22) { e.dead = 20; p.vy = -9; score += 100; }
+      else hurt();
+    }
+  });
+  if (p.x > flagX) { score += lives * 200; state = 'win'; save(); }
+  cam = Math.max(0, Math.min(C * T - W, p.x - W / 3));
+}
+function draw() {
+  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#4aa8ff'); sky.addColorStop(1, '#bfe8ff');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  g.fillStyle = 'rgba(255,255,255,.85)';
+  for (let i = 0; i < 12; i++) { const x = ((i * 260 - cam * .3) % (W + 300) + W + 300) % (W + 300) - 100, y = 40 + (i * 37) % 120; g.beginPath(); g.ellipse(x, y, 50, 18, 0, 0, 7); g.ellipse(x + 30, y - 10, 30, 16, 0, 0, 7); g.fill(); }
+  g.fillStyle = '#6fcf6a';
+  for (let i = 0; i < 8; i++) { const x = ((i * 300 - cam * .5) % (W + 400) + W + 400) % (W + 400) - 200; g.beginPath(); g.ellipse(x, 380, 180, 120, 0, Math.PI, 0); g.fill(); }
+  g.save(); g.translate(-Math.round(cam), 0);
+  for (let r = 0; r < R; r++) for (let c = Math.floor(cam / T); c <= Math.floor((cam + W) / T); c++) {
+    const t = map[r] && map[r][c]; if (!t) continue; const x = c * T, y = r * T;
+    if (t === 1) { g.fillStyle = '#9a5b2e'; g.fillRect(x, y, T, T); if (!sol(c, r - 1)) { g.fillStyle = '#4cc04a'; g.fillRect(x, y, T, 9); } g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(x + 6, y + 18, 8, 6); g.fillRect(x + 24, y + 28, 8, 6); }
+    else { g.fillStyle = '#e8943a'; g.fillRect(x, y, T, T); g.strokeStyle = '#a2551a'; g.lineWidth = 2; g.strokeRect(x + 1, y + 1, T - 2, T - 2); g.beginPath(); g.moveTo(x, y + T / 2); g.lineTo(x + T, y + T / 2); g.moveTo(x + T / 2, y); g.lineTo(x + T / 2, y + T / 2); g.stroke(); }
+  }
+  g.fillStyle = '#fff'; g.fillRect(flagX, 5 * T, 5, 4 * T); g.fillStyle = '#ef4444'; g.beginPath(); g.moveTo(flagX + 5, 5 * T); g.lineTo(flagX + 50, 5 * T + 18); g.lineTo(flagX + 5, 5 * T + 36); g.fill();
+  coins.forEach(c => { if (c.got) return; const w = Math.abs(Math.cos(tick / 14 + c.x)) * 9 + 2; g.fillStyle = '#fbbf24'; g.beginPath(); g.ellipse(c.x, c.y, w, 10, 0, 0, 7); g.fill(); g.strokeStyle = '#b45309'; g.lineWidth = 2; g.stroke(); });
+  enemies.forEach(e => {
+    const sq = e.dead ? .35 : 1, h = e.h * sq, y = e.y + e.h - h;
+    g.fillStyle = '#8b5cf6'; g.beginPath(); g.ellipse(e.x + 16, y + h / 2 + 2, 17, h / 2 + 2, 0, 0, 7); g.fill();
+    if (!e.dead) { g.fillStyle = '#fff'; g.fillRect(e.x + 7, y + 6, 7, 8); g.fillRect(e.x + 18, y + 6, 7, 8); g.fillStyle = '#111'; g.fillRect(e.x + 10 + (e.vx > 0 ? 3 : 0), y + 9, 3, 5); g.fillRect(e.x + 21 + (e.vx > 0 ? 3 : 0), y + 9, 3, 5); }
+  });
+  if (state !== 'over' && (inv % 8 < 5)) {
+    const x = p.x, y = p.y, f = p.face, moving = Math.abs(p.vx) > 1 && p.on, leg = moving ? Math.sin(tick / 3) * 4 : 0;
+    g.fillStyle = '#c2410c'; g.fillRect(x + 4 + leg, y + 28, 8, 6); g.fillRect(x + 16 - leg, y + 28, 8, 6);
+    g.fillStyle = '#fb923c'; g.beginPath(); g.roundRect(x, y + 6, p.w, 26, 9); g.fill();
+    g.beginPath(); g.moveTo(x + 2, y + 10); g.lineTo(x + 4, y - 3); g.lineTo(x + 11, y + 8); g.moveTo(x + 17, y + 8); g.lineTo(x + 24, y - 3); g.lineTo(x + 26, y + 10); g.fill();
+    g.fillStyle = '#fff'; g.fillRect(x + 8 + f * 4, y + 12, 6, 8); g.fillRect(x + 17 + f * 4, y + 12, 6, 8);
+    g.fillStyle = '#111'; g.fillRect(x + 10 + f * 6, y + 15, 3, 5); g.fillRect(x + 19 + f * 6, y + 15, 3, 5);
+    g.fillStyle = '#fef3c7'; g.fillRect(x + 9, y + 24, 12, 6);
+  }
+  g.restore();
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.roundRect(10, 10, 330, 34, 12); g.fill();
+  g.fillStyle = '#fff'; g.font = 'bold 18px system-ui'; g.direction = 'rtl'; g.textAlign = 'right';
+  g.fillText('🪙 ' + got + '   ⭐ ' + score + '   ' + '❤️'.repeat(Math.max(lives, 0)), 330, 33);
+  if (state !== 'play') {
+    g.fillStyle = 'rgba(10,12,35,.72)'; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.fillStyle = '#fff';
+    const t = {menu: ['🐱 برتقال: سوبر قفزة', 'اقفز على الأعداء، اجمع العملات، ووصّل للعلم'], win: ['🏆 فزت!', 'نقاطك: ' + score + '  |  أفضل نتيجة: ' + best], over: ['💥 خسرت', 'نقاطك: ' + score + '  |  أفضل نتيجة: ' + best]}[state];
+    g.font = 'bold 40px system-ui'; g.fillText(t[0], W / 2, 170); g.font = '20px system-ui'; g.fillText(t[1], W / 2, 215);
+    g.fillStyle = '#fbbf24'; g.font = 'bold 24px system-ui'; g.fillText(state === 'menu' ? 'المس الشاشة للبدء' : 'المس الشاشة للعب من جديد', W / 2, 290);
+  }
+}
+reset(); state = 'menu';
+let last = performance.now(), acc = 0;
+(function loop(t) { requestAnimationFrame(loop); acc += Math.min(t - last, 100); last = t; while (acc >= 16.67) { update(); acc -= 16.67; } draw(); })(last);
+cv.addEventListener('pointerdown', () => { if (state !== 'play') reset(); });
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (state !== 'play' && (k === ' ' || k === 'enter')) { reset(); return; }
+  if (k === 'arrowleft' || k === 'a') K.l = 1; if (k === 'arrowright' || k === 'd') K.r = 1;
+  if (k === ' ' || k === 'arrowup' || k === 'w') { K.j = 1; e.preventDefault(); }
+});
+addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') K.l = 0; if (k === 'arrowright' || k === 'd') K.r = 0;
+  if (k === ' ' || k === 'arrowup' || k === 'w') K.j = 0;
+});
+[['bl', 'l'], ['br', 'r'], ['bj', 'j']].forEach(([id, k]) => {
+  const b = document.getElementById(id);
+  const on = e => { e.preventDefault(); K[k] = 1; b.classList.add('on'); if (state !== 'play') reset(); };
+  const off = e => { e.preventDefault(); K[k] = 0; b.classList.remove('on'); };
+  b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
+});
+</script>
+</body>
+</html>
